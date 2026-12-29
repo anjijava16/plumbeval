@@ -1,0 +1,48 @@
+## none
+RESULT autoevals {"per_case": ["1", "1", "1", "1", "1", "1", "1", "1", "1", "1"]}
+RESULT openevals {"per_case": ["True", "True", "True", "True", "True", "True", "True", "True", "True", "True"]}
+RESULT phoenix {"options": {}, "scores": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+RESULT phoenix {"options": {"exit_on_error": false}, "scores": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+RESULT deepeval {"ignore": false, "res": [[true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""]]}
+RESULT deepeval {"ignore": true, "res": [[true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""]]}
+RESULT ragas {"aggregate": "{'faithfulness': 1.0000}", "per_case": ["1.0", "1.0", "1.0", "1.0", "1.0", "1.0", "1.0", "1.0", "1.0", "1.0"]}
+RESULT mlflow {"metrics": {"grounded/mean": 1.0}, "cols": ["grounded/value", "grounded/rationale"], "vals": ["True", "True", "True", "True", "True", "True", "True", "True", "True", "True"]}
+RESULT legacy {"per_case": ["0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0"]}
+RESULT legacy {"per_case": ["0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0"]}
+RESULT plumbeval {"mean": 0.0, "scored": 10, "errors": 0, "passed": true, "gate": []}
+## http
+RESULT autoevals {"per_case": ["1", "raised BadRequestError", "1", "raised BadRequestError", "1", "raised BadRequestError", "1", "raised BadRequestError", "1", "raised BadRequestError"]}
+RESULT openevals {"per_case": ["True", "raised BadRequestError", "True", "raised BadRequestError", "True", "raised BadRequestError", "True", "raised BadRequestError", "True", "raised BadRequestError"]}
+RESULT phoenix {"options": {}, "scores": [0.0, null, null, null, null, null, null, null, null, null]}
+RESULT phoenix {"options": {"exit_on_error": false}, "scores": [0.0, null, 0.0, null, 0.0, null, 0.0, null, 0.0, null]}
+RESULT deepeval {"ignore": false, "halted": "BadRequestError: Error code: 400 - rejected"}
+RESULT deepeval {"ignore": true, "res": [[false, null, "Error code: 400 - rejected"], [false, null, "Error code: 400 - rejected"], [false, null, "Error code: 400 - rejected"], [false, null, "Error code: 400 - rejected"], [false, null, "Error code: 400 - rejected"], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, ""], [true, 1.0, "
+RESULT ragas {"aggregate": "{'faithfulness': 1.0000}", "per_case": ["1.0", "nan", "1.0", "nan", "1.0", "nan", "1.0", "nan", "1.0", "nan"]}
+RESULT mlflow {"metrics": {"grounded/mean": 1.0, "grounded/error_count": 5}, "cols": ["grounded/value", "grounded/rationale", "grounded/error_message"], "vals": ["True", "nan", "True", "nan", "True", "nan", "True", "nan", "True", "nan"]}
+RESULT legacy {"per_case": ["0.0", "raised BadRequestError", "0.0", "raised BadRequestError", "0.0", "raised BadRequestError", "0.0", "raised BadRequestError", "0.0", "raised BadRequestError"]}
+RESULT legacy {"per_case": ["0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0"]}
+RESULT plumbeval {"mean": 0.0, "scored": 5, "errors": 5, "passed": false, "gate": ["error rate 50.0% > 0.0%"]}
+## text
+RESULT autoevals {"per_case": ["1", "raised JSONDecodeError", "1", "raised JSONDecodeError", "1", "raised JSONDecodeError", "1", "raised JSONDecodeError", "1", "raised JSONDecodeError"]}
+RESULT openevals {"per_case": ["True", "raised JSONDecodeError", "True", "raised JSONDecodeError", "True", "raised JSONDecodeError", "True", "raised JSONDecodeError", "True", "raised JSONDecodeError"]}
+RESULT phoenix {"options": {}, "scores": [0.0, null, null, null, null, null, null, null, null, null]}
+RESULT phoenix {"options": {"exit_on_error": false}, "scores": [0.0, null, 0.0, null, 0.0, null, 0.0, null, 0.0, null]}
+RESULT deepeval {"ignore": false, "halted": "ValidationError: 1 validation error for Verdicts\n  Invalid JSON: expected ident at line 1 column 2 [type=json_invalid, input_value='I am not able to assess this.', input_type=str]\n    For further info"}
+RESULT deepeval {"ignore": true, "res": [[false, null, "1 validation error for Verdicts\n  Invali"], [false, null, "1 validation error for Verdicts\n  Invali"], [false, null, "1 validation error for Verdicts\n  Invali"], [false, null, "1 validation error for Verdicts\n  Invali"], [false, null, "1 validation error for Verdicts\n 
+RESULT ragas {"aggregate": "{'faithfulness': 1.0000}", "per_case": ["1.0", "nan", "1.0", "nan", "1.0", "nan", "1.0", "nan", "1.0", "nan"]}
+RESULT mlflow {"metrics": {"grounded/mean": 1.0, "grounded/error_count": 5}, "cols": ["grounded/value", "grounded/rationale", "grounded/error_message"], "vals": ["True", "nan", "True", "nan", "True", "nan", "True", "nan", "True", "nan"]}
+RESULT legacy {"per_case": ["0.0", "raised JSONDecodeError", "0.0", "raised JSONDecodeError", "0.0", "raised JSONDecodeError", "0.0", "raised JSONDecodeError", "0.0", "raised JSONDecodeError"]}
+RESULT legacy {"per_case": ["0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0"]}
+RESULT plumbeval {"mean": 0.0, "scored": 5, "errors": 5, "passed": false, "gate": ["error rate 50.0% > 0.0%"]}
+## label
+RESULT autoevals {"per_case": ["1", "raised KeyError", "1", "raised KeyError", "1", "raised KeyError", "1", "raised KeyError", "1", "raised KeyError"]}
+RESULT openevals {"per_case": ["True", "'UNDECIDED'", "True", "'UNDECIDED'", "True", "'UNDECIDED'", "True", "'UNDECIDED'", "True", "'UNDECIDED'"]}
+RESULT phoenix {"options": {}, "scores": [0.0, "no score, label recorded as invalid", 0.0, "no score, label recorded as invalid", 0.0, "no score, label recorded as invalid", 0.0, "no score, label recorded as invalid", 0.0, "no score, label recorded as invalid"]}
+RESULT phoenix {"options": {"exit_on_error": false}, "scores": [0.0, "no score, label recorded as invalid", 0.0, "no score, label recorded as invalid", 0.0, "no score, label recorded as invalid", 0.0, "no score, label recorded as invalid", 0.0, "no score, label recorded as invalid"]}
+RESULT deepeval {"ignore": false, "halted": "ValidationError: 1 validation error for Verdicts\nverdicts.0.verdict\n  Input should be <Verdict.YES: 'yes'> or <Verdict.NO: 'no'> [type=literal_error, input_value='UNDECIDED', input_type=str]\n    For f"}
+RESULT deepeval {"ignore": true, "res": [[false, null, "1 validation error for Verdicts\nverdicts"], [false, null, "1 validation error for Verdicts\nverdicts"], [false, null, "1 validation error for Verdicts\nverdicts"], [false, null, "1 validation error for Verdicts\nverdicts"], [false, null, "1 validation error for Verdicts\nv
+RESULT ragas {"aggregate": "{'faithfulness': 1.0000}", "per_case": ["1.0", "nan", "1.0", "nan", "1.0", "nan", "1.0", "nan", "1.0", "nan"]}
+RESULT mlflow {"metrics": {"grounded/mean": 1.0}, "cols": ["grounded/value", "grounded/rationale"], "vals": ["True", "UNDECIDED", "True", "UNDECIDED", "True", "UNDECIDED", "True", "UNDECIDED", "True", "UNDECIDED"]}
+RESULT legacy {"per_case": ["0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0"]}
+RESULT legacy {"per_case": ["0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0"]}
+RESULT plumbeval {"mean": 0.0, "scored": 5, "errors": 5, "passed": false, "gate": ["error rate 50.0% > 0.0%"]}

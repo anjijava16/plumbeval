@@ -1,0 +1,19 @@
+name: support-bot
+dataset: cases.jsonl
+target: bot:answer
+
+evaluators:
+  - contains
+  - no_pii
+  - word_count: {max_words: 40}
+  - bot:no_overpromising: {phrases: ["guarantee", "definitely", "i have refunded"]}
+
+gates:
+  - {evaluator: contains, min_pass_rate: 1.0}
+  - {evaluator: no_pii, min_pass_rate: 1.0}
+  - {evaluator: no_overpromising, min_pass_rate: 1.0}
+
+reports:
+  json: results/run.json
+  junit: results/junit.xml
+  markdown: results/summary.md

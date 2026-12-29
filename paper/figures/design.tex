@@ -1,0 +1,32 @@
+\documentclass[10pt]{standalone}
+\usepackage{mathptmx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\begin{document}
+\footnotesize
+\begin{tikzpicture}[>=Stealth, node distance=4.5mm and 5mm,
+  box/.style={draw, rounded corners=1.5pt, align=center, minimum height=8mm, inner sep=3pt},
+  state/.style={draw, align=center, minimum height=7mm, minimum width=22mm, inner sep=2pt}]
+\node[box] (case) {Case};
+\node[box, right=of case] (target) {Target\\(optional)};
+\node[box, right=of target] (eval) {Evaluator:\\metric, judge\\or cascade};
+\node[state, below=9mm of target] (error) {\textbf{error}\\no value};
+\node[state, left=3mm of error] (ok) {\textbf{ok}\\finite value};
+\node[state, right=3mm of error] (skip) {\textbf{skipped}\\no value};
+\node[box, below=8mm of ok, minimum width=22mm] (mean) {Mean, pass rate,\\intervals};
+\node[box, below=8mm of error, xshift=12.5mm, minimum width=47mm] (count) {Counts, reported next to\\the mean};
+\node[box, below=7mm of count, xshift=-12.5mm, minimum width=45mm] (gate) {Gate: value \emph{and} error rate};
+\draw[->] (case) -- (target);
+\draw[->] (target) -- (eval);
+\coordinate (split) at ([yshift=5mm]error.north);
+\draw (eval.south) |- (split);
+\draw[->] (split) -| (ok.north);
+\draw[->] (split) -- (error.north);
+\draw[->] (eval.south |- split) -- (skip.north |- split) -- (skip.north);
+\draw[->] (ok) -- (mean);
+\draw[->] (error.south) -- (error.south |- count.north);
+\draw[->] (skip.south) -- (skip.south |- count.north);
+\draw[->] (mean.south) |- (gate.west);
+\draw[->] (count.south -| gate.north) -- (gate.north);
+\end{tikzpicture}
+\end{document}

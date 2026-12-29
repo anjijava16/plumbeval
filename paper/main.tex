@@ -1,0 +1,444 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{A Failed Judge Is Not a Zero: Failure-Aware Quality Gates for LLM Applications}
+
+\author{\IEEEauthorblockN{Anjaiah Methuku}
+\IEEEauthorblockA{\textit{Independent Researcher}\\
+Philadelphia, PA, USA}}
+% Add your e-mail address above, as most IEEE conferences require one.
+% For double-blind review, remove this block, the PlumbEval reference and the
+% repository address.
+
+\maketitle
+
+\begin{abstract}
+Teams increasingly block or release changes to LLM applications on the basis of scores given by
+another LLM. That judge is a remote service, and it sometimes times out, refuses, or answers in a
+form nobody can parse. What the evaluation tool does next decides whether the release
+gate can be trusted. We inject three kinds of judge failure into six open-source
+evaluation frameworks and find no common behavior: some stop, some leave the case out of the
+average, and two pass an invalid label on as a result. We then measure the consequences on 24,785
+human-labeled answers. When 10\% of judge calls fail at random and a failure is
+recorded as zero on a lower-is-better metric, the share of substandard systems released rises from
+4\% to 16\%. Leaving failures out is harmless while they are random, but releases 33\% of such
+systems if the judge fails three times as often on wrong answers. Limiting the failure rate itself
+closes the gap, at the price of holding back good systems until the failed calls are repeated. We
+give a simple bound that links the permitted failure rate to the largest error it can hide, and
+describe PlumbEval, an open-source Python package in which a failed evaluation cannot carry a score.
+The same data show that a plain substring check settles 65\% of cases with 0.9\% false accepts, and
+that calling every drop in the mean a regression raises a false alarm in 39\% to 50\% of comparisons
+between equivalent versions.
+\end{abstract}
+
+\begin{IEEEkeywords}
+large language models, software testing, evaluation, LLM-as-a-judge, missing data, continuous integration
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+An LLM application has no compiler to tell its developers that a prompt change broke something. The
+usual substitute is an evaluation suite: a set of cases, a metric for each property that matters, and
+a threshold that has to be met before a change is released. For properties such as correctness or
+faithfulness the metric is often a second model that reads the output and returns a
+verdict~\cite{zheng2023judging}.
+
+This puts a network service inside the measuring instrument. Judge calls hit rate limits, content
+filters and token limits, and sometimes return prose where JSON was expected. Something must then be
+written into the results table. If the tool writes a zero, the meaning depends on the metric. For a
+correctness score it is a pessimistic guess. For a hallucination rate, where zero is the best possible
+value, it is a clean bill of health from a judge that never answered.
+
+We came across this in our own code. An early prototype of the package described here looked up the
+judge's label in a dictionary and fell back to 0.0 when the label was unknown or an input field was
+missing. Its hallucination evaluator thus gave every such case the best possible score. Others
+have described similar faults. Wahi reports a parser that replaced unreadable verdicts with a middling
+default, after which an automated loop promoted a broken judge prompt because its error had
+improved~\cite{wahi2026oracle}. Pakdamansavoji lists client timeouts that were recorded as model
+failures~\cite{pakdaman2026success}. In a study of 57 evaluation harnesses, Zhao et al.\ note metrics
+that return plausible but wrong values without raising an exception~\cite{zhao2026harness}.
+
+These reports establish that the problem exists. We ask how much it matters, and what a tool should do
+instead. The paper makes four contributions:
+\begin{itemize}
+\item a fault-injection comparison of six current open-source frameworks, which shows that the same
+judge failure leads to different and sometimes invisible outcomes (Section~\ref{sec:frameworks});
+\item a measurement, on human-labeled data, of how four ways of handling failures change release
+decisions, in both directions (Section~\ref{sec:gates});
+\item a bound that turns the permitted failure rate into a guarantee on the reported mean
+(Section~\ref{sec:bound});
+\item PlumbEval, a Python package built around these findings, with two further results on the same
+data: how far cheap checks can replace a judge, and how often common regression rules raise false
+alarms (Sections~\ref{sec:design} and~\ref{sec:more}).
+\end{itemize}
+
+\section{Related Work}
+
+\textbf{Judges.} Zheng et al.\ established the use of strong models as judges and documented their
+biases~\cite{zheng2023judging}. Later work showed that a judge can be manipulated by the text it
+evaluates~\cite{shi2024injection}. RAGAS brought judge-based metrics to retrieval-augmented
+generation~\cite{es2024ragas}. This literature asks whether a verdict is right. We ask what happens
+when there is none.
+
+\textbf{Reliability of evaluation software.} Biderman et al.\ describe the practical obstacles to
+reproducible language model evaluation~\cite{biderman2024lessons}. Zhao et al.\ classify issues from
+57 harnesses and recommend differential testing of metrics~\cite{zhao2026harness}, which we apply in
+Section~\ref{sec:metrics}. Bajaj uses the term evaluation blindness for measurements that report a
+healthy state while the system is failing~\cite{bajaj2026blindness}. Our work is narrower and
+quantitative: one failure class, its effect on a decision, and a remedy that can be tested.
+
+\textbf{Statistics.} A missing verdict is missing data. Rubin's distinction between values missing at
+random and values whose absence depends on what they would have been~\cite{rubin1976missing} is the one
+that decides whether leaving failures out is safe. The bound in Section~\ref{sec:bound} is an instance
+of the worst-case reasoning introduced by Manski~\cite{manski1990bounds}. For comparing systems, Dror
+et al.\ and Miller recommend tests and intervals that respect the paired design of an
+evaluation~\cite{dror2018hitchhiker,miller2024errorbars}.
+
+\textbf{Cost.} FrugalGPT sends a query through a sequence of models and stops at the first acceptable
+answer~\cite{chen2023frugal}. We use the same idea for judging, with deterministic checks as the cheap
+stages. Kamalloo et al.\ showed that lexical matching underestimates the accuracy of LLM
+answers~\cite{kamalloo2023opendomain}. That is a problem of false rejects, so it does not rule out
+using a lexical match to accept.
+
+\section{How Current Frameworks Handle a Failed Judge}
+\label{sec:frameworks}
+
+\subsection{Method}
+
+We wrote a local server that speaks the OpenAI chat protocol and gives a valid, favorable verdict,
+built from whatever JSON schema or tool definition the client sends. When a prompt contains a marker
+word, the server injects one of three faults: an HTTP~400 response, as a content filter would cause; a
+sentence of prose in place of JSON; or well-formed JSON whose verdict is not one of the permitted
+labels. Providers that enforce schemas should rule out the last case, but not every provider and
+self-hosted model does.
+
+Each framework judged the same ten cases, five of them marked. We used its built-in or recommended way
+of defining a yes/no or labeled judge, its own batch runner where it has one, and default settings
+unless stated. A control run without faults confirmed that every setup produced ten valid scores. The
+versions are those current on PyPI on 28 December 2026.
+
+\begin{table*}[t]
+\caption{What a user sees after the judge fails on five of ten cases (default settings)}
+\label{tab:frameworks}
+\centering
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}p{4.1cm}>{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+Tool & Request rejected (HTTP 400) & Reply is prose & Label not permitted \\
+\midrule
+Autoevals 0.6.2 & Exception reaches the caller & Same & Same \\
+OpenEvals 0.2.6 & Exception reaches the caller & Same & \textbf{Invalid label returned as the score} \\
+DeepEval 4.3.7 & Run stops; with \texttt{ignore\_errors}, the case fails & Same & Same \\
+Phoenix Evals 5.1.2 & Retries, then stops; later rows stay empty & Same & Score missing, reason recorded per row \\
+RAGAS 0.4.4 & \textbf{Left out; mean shown as 1.0000} & \textbf{Same} & \textbf{Same} \\
+MLflow 3.19.0 & Left out of the mean; error count reported & Same & \textbf{Left out of the mean; no error counted} \\
+\midrule
+Our prototype & Exception reaches the caller & Same & \textbf{Scored 0.0, the best value} \\
+PlumbEval 0.1.0 & Left out of the mean; errors counted; gate fails & Same & Same \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Results}
+
+Table~\ref{tab:frameworks} shows the outcome; bold marks results in which the summary gives no sign of
+a problem. Three observations stand out.
+
+First, none of the six maintained frameworks turned a failure into a zero. The fault that motivated
+this work occurred in our prototype, and in the reports cited above, but we do not claim that it is
+common in current releases.
+
+Second, leaving cases out is common, and its visibility varies. RAGAS records NaN for the failed rows
+and logs an error for each, but the summary it returns is \texttt{\{'faithfulness': 1.0000\}}, the same
+as in the control run. MLflow publishes an error count beside the mean, which we consider good
+practice. The count covers judge calls that raised an exception; a verdict outside the permitted values
+was dropped from the mean without being counted.
+
+Third, stopping is safe but costly. A framework that raises an exception leaves the decision to the
+caller, and a caller who has to finish a run of a thousand cases will catch the exception and choose
+some value. That choice is the subject of the next section.
+
+\section{Effect on Release Decisions}
+\label{sec:gates}
+
+\subsection{Data}
+
+EVOUNA~\cite{wang2023evouna} holds the answers of five systems (FiD, GPT-3.5, ChatGPT, GPT-4 and Bing
+Chat) to questions from Natural Questions and TriviaQA, each labeled correct or incorrect by people.
+We dropped questions that the authors mark as improper, answers without a label, and empty answers,
+which left 24,785 answers in ten system--dataset pairs. Between 9.8\% and 34.5\% of the answers in a
+pair are wrong.
+
+\subsection{Setup}
+
+We use the human label as the judge's verdict. The judge is therefore perfect whenever it answers, and
+any wrong decision comes from sampling or from the handling of failures. The metric is the share of
+wrong answers, so lower is better.
+
+A gate releases a system if the measured share is at or below a limit. For a \emph{substandard} system
+we set the limit five percentage points below the system's true error rate, so a release is a mistake.
+For a \emph{good} system we set it five points above, so holding it back is a mistake. Each trial draws
+200 answers with replacement, fails some judge calls, and applies the gate. We ran 2,000 trials for
+each of the ten pairs at each failure rate.
+
+Failures are either \emph{random}, with the same probability for every answer, or \emph{selective},
+three times as likely on wrong answers. Selective failure is plausible, because long, garbled or
+policy-violating outputs are both more often wrong and more likely to upset a judge. The factor of
+three is an assumption made to show the direction of the effect, not a measured value.
+
+We compare four policies. \emph{Zero} records a failure as 0. \emph{Drop} averages what is left.
+\emph{Limited} drops failures but also requires that at most 2\% of the calls failed. \emph{Worst case}
+counts each failure as a wrong answer.
+
+\subsection{Results}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/gates.pdf}
+\caption{Gate decisions under four ways of handling judge failures. Each point averages 20,000 gates of
+200 cases (ten system--dataset pairs, 2,000 trials each). With no failures, sampling alone causes about
+4\% wrong decisions in each panel. In (b), the judge fails three times as often on wrong answers as the
+axis shows for correct ones. Tolerating failures releases bad systems; refusing them holds back good
+ones.}
+\label{fig:gates}
+\end{figure*}
+
+Fig.~\ref{fig:gates}(a) and (b) show how often a substandard system is released. Sampling error alone
+accounts for 4\%. Under the zero policy this rises to 16\% when 10\% of calls fail at random and to
+39\% when 20\% fail, since each failure pulls the measured error rate towards the best possible value.
+
+Dropping failures is nearly harmless when they are random: 4.2\% at a failure rate of 10\%, 6.3\% at
+30\%. The small increase comes from the smaller sample. With selective failures the picture changes. If
+10\% of correct and 30\% of wrong answers go unjudged, a substandard system is released in 33\% of
+trials, and at twice those rates in 85\%. Nothing in the remaining scores reveals this, because
+the evidence is precisely what is missing.
+
+The limited and worst-case policies never exceeded the 4\% level in either setting, apart from sampling
+noise. Fig.~\ref{fig:gates}(c) shows what this costs. With random failures at 2\%, the limited policy
+holds back 40\% of good systems and the worst-case policy 11\%. At 5\% the figures are 98\% and 35\%.
+Neither policy is usable on an unreliable judge. They turn a wrong release into a repeated run, which is
+the better failure as long as repeating is cheap. It is cheap if successful verdicts are cached, as only
+the failed calls have to be made again.
+
+As an end-to-end check, we ran PlumbEval on 1,000 GPT-3.5 answers with 200 injected timeouts. The true
+error rate was 31.5\% and the limit 26.5\%. Scoring failures as zero gives 25.5\%, which passes. The
+package reported 31.9\% over 800 scored cases, listed 200 errors, and failed the gate on both counts.
+
+\section{How Many Failures Are Acceptable?}
+\label{sec:bound}
+
+A limit on the failure rate need not be arbitrary. Let scores lie in $[0,1]$, let a share $e$ of the $n$
+cases have failed, let $\bar{x}_s$ be the mean of the scored cases, and let $\bar{x}$ be the mean that
+would have been seen had every call succeeded. If $\bar{x}_f$ is the unknown mean of the failed cases,
+then $\bar{x} = (1-e)\,\bar{x}_s + e\,\bar{x}_f$ and
+\begin{equation}
+|\bar{x}-\bar{x}_s| = e\,|\bar{x}_f-\bar{x}_s| \le e\,\max(\bar{x}_s,\,1-\bar{x}_s) \le e .
+\label{eq:bound}
+\end{equation}
+
+The bound needs no assumption about why calls fail, so it covers the selective case. It says that a
+limit of 2\% can hide at most two points. A team that sets its threshold with a margin of $\delta$ for
+such effects can allow a failure rate of up to $\delta$. The bound concerns the bias from missing
+verdicts only; sampling error comes on top.
+
+It also shows when the worst-case policy is preferable. That policy reports the upper end of the
+interval in (\ref{eq:bound}) directly, namely $(1-e)\,\bar{x}_s+e$ for an error rate, so it does not
+reject a system that would pass even if every missing verdict were bad. When a few failures are
+unavoidable and the system is well clear of the threshold, it is the less disruptive choice.
+
+\section{PlumbEval}
+\label{sec:design}
+
+PlumbEval~\cite{plumbeval} is a Python package for evaluating LLM applications, RAG pipelines and
+agents, either from code or through a command that returns an exit status to a CI system. It includes 35
+deterministic metrics and eight judges. This section covers the parts that follow from the results
+above.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\columnwidth]{figures/design.pdf}
+\caption{Path of a case through PlumbEval. Only results with status \emph{ok} have a value. The other
+two are counted, and the gate looks at both.}
+\label{fig:design}
+\end{figure}
+
+\textbf{A failure cannot carry a value.} Every evaluation ends in one of three states
+(Fig.~\ref{fig:design}). \emph{Ok} requires a finite number. \emph{Error} and \emph{skipped}, the latter
+for cases that lack a field the evaluator needs, must not have one. The constructor of the result type
+enforces both rules, so an evaluator that tries to report an error as 0.0 raises an exception, which is
+itself recorded as an error. The averaging code never has to guess whether a zero is real.
+
+\textbf{Gates look at failures.} A gate allows no errors unless told otherwise, and fails if an evaluator
+scored nothing at all. The second rule catches a quiet variant of the same problem, in which a renamed
+dataset column makes a check skip every case. The worst-case policy is available as an option for pass
+rates.
+
+\textbf{Verdicts are checked before use.} A judge must return a label from a fixed set. A malformed reply
+is requested once more and then becomes an error. Valid verdicts are cached under a hash of the model,
+its settings, the instructions and the case, so a repeated run pays only for what failed.
+
+\textbf{Untrusted text is delimited.} The output under evaluation may contain instructions aimed at the
+judge. Each field is enclosed in tags that include a hash of the content, which the text cannot predict
+and therefore cannot close. This is a mitigation, and we have not measured its effect.
+
+\textbf{Checks can be layered.} A cascade runs cheap evaluators first and calls the judge only if none of
+them is confident. The result records which layer decided.
+
+\section{Further Results on the Same Data}
+\label{sec:more}
+
+\subsection{How Far Can Cheap Checks Be Trusted?}
+
+\begin{table}[t]
+\caption{Accepting answers without a judge ($n=24{,}785$)}
+\label{tab:layers}
+\centering
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+First layer & Settled & \multicolumn{1}{c}{False accepts} & 95\% interval \\
+\midrule
+Normalized match & 15.3\% & 3 (0.08\%) & 0.03--0.23\% \\
+Token F1 $\ge 0.8$ & 16.2\% & 11 (0.27\%) & 0.15--0.49\% \\
+Token F1 $\ge 0.5$ & 20.4\% & 109 (2.16\%) & 1.79--2.60\% \\
+Contains the answer & 65.0\% & 152 (0.94\%) & 0.81--1.11\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We ran cascades with one deterministic layer that may only accept, followed by the human label in place
+of a judge. Table~\ref{tab:layers} lists the share of cases the layer settled and how often people had
+marked such an answer as wrong. Intervals are Wilson intervals~\cite{wilson1927}.
+
+Checking whether the reference answer occurs in the output settles 65\% of the cases, and fewer than one
+in a hundred of these was wrong. Used alone, with every non-match counted as wrong, the same check agrees
+with people on only 86\% of the answers, consistent with the finding that lexical matching
+underestimates LLM accuracy~\cite{kamalloo2023opendomain}. A weak metric can thus be a good first layer
+if it may only accept.
+
+The benefit depends on the style of the answers. Normalized matching settled 61\% of the terse answers
+from FiD but 1.4\% of those from GPT-4. The error rate varies as well: a substring match was wrong in
+0.1\% of accepted FiD answers and in 2.0\% of accepted ChatGPT answers. A team should measure this on
+its own data before relying on it. Short factual answers also favor the method. In open-ended tasks an
+answer can contain the reference and still contradict it.
+
+\subsection{Is It a Regression?}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/compare.pdf}
+\caption{How often three rules report a regression: (a)~when two versions are equivalent, over 20 pairs of
+systems, and (b)~when the new version is truly 3 to 8 points worse, over nine pairs, with 300 samples per
+pair and size. The paired interval avoids false alarms but needs several hundred cases to see a drop of
+this size.}
+\label{fig:compare}
+\end{figure}
+
+A gate against a fixed threshold is often combined with a comparison to the previous version. We took the
+20 pairs of systems that answered the same questions and compared them on samples of 20 to 1,000
+questions. To create equivalent versions with realistic disagreement, we swapped the two systems' results
+at random for each question. Three rules were tested: report any drop in the mean; report a drop of at
+least two points; or report a drop if the 95\% bootstrap interval~\cite{efron1979bootstrap} of the paired
+differences lies below zero, which is what PlumbEval does. (For speed we used a
+vectorized version of the interval; its verdicts matched the package's in 99\% of 200 trials.)
+
+Fig.~\ref{fig:compare}(a) shows that the first rule reports a regression in 39\% to 50\% of comparisons
+between equivalent versions, close to a coin toss. A two-point tolerance helps only on large test sets:
+its false alarm rate is still 36\% at 100 cases and 8\% at 1,000. The paired interval stays between 2.0\%
+and 2.7\%, near its nominal 2.5\%.
+
+The price is sensitivity. For true drops of 3 to 8 points, the interval detects 24\% at 100 cases, 73\% at
+500 and 88\% at 1,000. Many evaluation suites have fewer than 100 cases, and at that size no rule both
+finds such a drop and avoids false alarms. PlumbEval gives no verdict below ten cases and otherwise says
+``no clear change'' rather than ``no change'', and it always lists the individual cases that went from
+pass to fail.
+
+\subsection{Are the Metrics Themselves Right?}
+\label{sec:metrics}
+
+\begin{table}[t]
+\caption{Disagreement with a reference implementation on 5,000 answer--reference pairs}
+\label{tab:metrics}
+\centering
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Metric & Reference & Prototype & PlumbEval \\
+\midrule
+Word error rate & JiWER & 91.3\% & 0\% \\
+Cosine similarity & Definition & 65.5\% & 0\% \\
+BLEU & sacreBLEU & 63.2\% & 0\% \\
+Jaro--Winkler & RapidFuzz & 40.4\% & 0\% \\
+Character error rate & JiWER & 0\% & 0\% \\
+ROUGE-1, ROUGE-L & rouge-score & 0\% & 0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Following the advice of Zhao et al.~\cite{zhao2026harness}, we compared the prototype and the package with
+independent implementations on a random sample of 5,000 pairs, reduced to lower-case words so that
+tokenization could not cause differences. Table~\ref{tab:metrics} gives the share of pairs that differ by
+more than $10^{-6}$.
+
+Two of the prototype's differences are plain faults. Its word error rate counted character edits and
+divided them by the number of words. Its TF-IDF cosine computed document frequencies from the two texts
+being compared, which gives every shared word a weight of zero, so identical texts scored 0. The other two
+are matters of convention: BLEU without smoothing, a known source of incomparable
+scores~\cite{post2018bleu}, and a Jaro--Winkler variant without the usual minimum similarity for the prefix
+bonus. None of them raised an error. The
+prototype had a test suite, but the tests did not compare the results with anything independent. PlumbEval
+keeps the comparisons with sacreBLEU, rouge-score and RapidFuzz in its test suite, along with checks of its bit-parallel edit
+distance~\cite{myers1999bitvector} against the textbook algorithm.
+
+\section{Threats to Validity}
+
+\textbf{Injected failures.} We chose the failure rates and the selective pattern; we did not observe them
+in production. The results show what a given rate would do, not how common it is. Measuring real failure
+rates, and whether they depend on the content, is the most useful next step.
+
+\textbf{A perfect judge.} Using human labels isolates the effect of failure handling, but a real judge also
+makes mistakes, which would add to the errors shown here. No live LLM judge was used in any experiment. The
+package's provider clients were tested with the vendors' SDKs against a local server.
+
+\textbf{Data.} EVOUNA covers short factual questions and systems from 2023. The conclusions about
+failure handling do not depend on the topic, but those about substring matching do. The 20 pairs of systems
+share answers and are not independent of one another.
+
+\textbf{Framework comparison.} Each framework was tested in one configuration with a synthetic server.
+Other settings change the outcome; Phoenix, for instance, can be told to continue after errors. The table
+describes specific versions and will age.
+
+\textbf{Authorship.} The author of this paper maintains both the prototype and the package. The experiments,
+including the fault server, are published so that others can repeat them.
+
+\section{Conclusion}
+
+A judge that fails has said nothing about the system under test, and an evaluation tool should not let it
+appear otherwise. In our experiments, scoring failures as zero released about four times as many substandard
+systems at a 10\% random failure rate, and quietly dropping them was unsafe as soon as failures were related
+to quality. Three habits prevent most of this: give failed evaluations a state of their own without a value,
+show their number next to every mean, and make the release gate check that number. The permitted rate can be
+chosen from the margin a team is prepared to accept. The current frameworks we tested are closer to this than
+we expected, but in two of the six at least one failure mode left no trace in the summary.
+
+\section*{Data and Code Availability}
+
+PlumbEval is available under the MIT license at \url{https://github.com/anjijava16/plumbeval}. The
+\texttt{paper} directory contains the fault server, the experiment scripts, their raw output and the code for
+the figures. EVOUNA is available from its authors under the Apache~2.0 license.
+
+\section*{Acknowledgment}
+
+The AI system Claude (Anthropic) was used to write the software and experiment scripts and to draft the text
+of all sections and the figures. The author is responsible for the content of this paper.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,3 @@
+{"id": "refund-time", "input": "How long does a refund take?", "expected": "5 business days"}
+{"id": "opening-hours", "input": "What are your opening hours?", "expected": "9:00 to 17:00"}
+{"id": "change-address", "input": "Can I change my delivery address?", "expected": "contact us"}

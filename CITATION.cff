@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: If you use PlumbEval, please cite it as below.
+title: "PlumbEval: Failure-Aware Evaluation for LLM Applications"
+type: software
+version: 0.1.0
+license: MIT
+repository-code: https://github.com/anjijava16/plumbeval
+authors:
+  - family-names: Methuku
+    given-names: Anjaiah

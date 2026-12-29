@@ -1,0 +1,18 @@
+site_name: PlumbEval
+site_description: Evaluate LLM applications, RAG pipelines and agents
+repo_url: https://github.com/anjijava16/plumbeval
+theme:
+  name: material
+  features: [content.code.copy]
+nav:
+  - Overview: index.md
+  - Guide: guide.md
+  - Judges: judges.md
+  - Metrics: metrics.md
+  - Command line: cli.md
+  - Moving from custom.evals: migration.md
+markdown_extensions:
+  - tables
+  - pymdownx.highlight
+  - pymdownx.superfences
+strict: true
